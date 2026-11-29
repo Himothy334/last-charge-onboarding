@@ -1,4 +1,5 @@
 import Tesseract from 'tesseract.js';
+import { getDocumentProxy } from 'unpdf';
 
 export type ParsedCharge = {
   merchant: string;
@@ -10,44 +11,38 @@ export type ParsedCharge = {
 };
 
 async function pdfToText(buffer: Buffer): Promise<string> {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
-  const doc = await pdfjs.getDocument({
-    data: new Uint8Array(buffer),
-    useSystemFonts: true,
-    isEvalSupported: false,
-  }).promise;
-
-  const lines: string[] = [];
-  for (let p = 1; p <= doc.numPages; p++) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    const rows: { y: number; parts: { x: number; s: string }[] }[] = [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for (const item of content.items as any[]) {
-      if (!item.str || !item.str.trim()) continue;
-      const x = item.transform[4] as number;
-      const y = item.transform[5] as number;
-      let row = rows.find((r) => Math.abs(r.y - y) < 3);
-      if (!row) {
-        row = { y, parts: [] };
-        rows.push(row);
+  const doc = await getDocumentProxy(new Uint8Array(buffer), { isEvalSupported: false });
+  try {
+    const lines: string[] = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      const rows: { y: number; parts: { x: number; s: string }[] }[] = [];
+      for (const item of content.items) {
+        if (!('str' in item) || !item.str.trim()) continue;
+        const x = item.transform[4];
+        const y = item.transform[5];
+        let row = rows.find((r) => Math.abs(r.y - y) < 3);
+        if (!row) {
+          row = { y, parts: [] };
+          rows.push(row);
+        }
+        row.parts.push({ x, s: item.str });
       }
-      row.parts.push({ x, s: item.str as string });
+      rows.sort((a, b) => b.y - a.y);
+      for (const row of rows) {
+        row.parts.sort((a, b) => a.x - b.x);
+        lines.push(row.parts.map((part) => part.s).join(' '));
+      }
     }
-    rows.sort((a, b) => b.y - a.y);
-    for (const r of rows) {
-      r.parts.sort((a, b) => a.x - b.x);
-      lines.push(r.parts.map((q) => q.s).join(' '));
-    }
+    return lines.join('\n');
+  } finally {
+    await doc.destroy();
   }
-  return lines.join('\n');
 }
 
 export async function extractText(buffer: Buffer, mime: string): Promise<string> {
-  if (mime === 'application/pdf') {
-    return pdfToText(buffer);
-  }
+  if (mime === 'application/pdf') return pdfToText(buffer);
   if (mime.startsWith('image/')) {
     const result = await Tesseract.recognize(buffer, 'eng');
     return result.data.text;
