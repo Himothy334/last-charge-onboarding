@@ -13,8 +13,13 @@ export type ParsedCharge = {
 
 export async function extractText(buffer: Buffer, mime: string): Promise<string> {
   if (mime === 'application/pdf') {
-    const data = await pdf(buffer);
-    return data.text as string;
+    try {
+      const data = await pdf(buffer, { version: 'v2.0.550' });
+      return data.text as string;
+    } catch (firstErr) {
+      const data = await pdf(buffer);
+      return data.text as string;
+    }
   }
   if (mime.startsWith('image/')) {
     const result = await Tesseract.recognize(buffer, 'eng');
