@@ -4,48 +4,40 @@ import { supabaseAdmin } from '@/lib/supabase';
 export const dynamic = 'force-dynamic';
 
 export default async function ReportPage({ params }: { params: { id: string } }) {
-  const { data: statement } = await supabaseAdmin.from('statements').select('*').eq('id', params.id).single();
+  const { data: statement } = await supabaseAdmin.from('statements').select('id').eq('id', params.id).eq('status', 'ready').single();
   if (!statement) notFound();
 
-  const { data: charges } = await supabaseAdmin
+  const { data: charges, error } = await supabaseAdmin
     .from('charges')
-    .select('*')
-    .eq('statement_id', params.id)
+    .select('id, merchant, amount, next_charge_date, recurring')
+    .eq('statement_id', statement.id)
     .order('recurring', { ascending: false })
     .order('amount', { ascending: false });
+  if (error) throw new Error('Could not load report charges.');
 
   const rows = charges || [];
-  const recurring = rows.filter((c) => c.recurring);
+  const recurringCount = rows.filter((charge) => charge.recurring).length;
 
   return (
     <main>
       <div className="small">Your free report</div>
-      <h1>We found {recurring.length} recurring charges.</h1>
-      <p>Check each one before it renews. Automatic detection can miss or misread charges.</p>
-      <div className="card">
-        <table>
-          <thead><tr><th>Merchant</th><th>Amount</th><th>Next charge</th><th>Type</th></tr></thead>
-          <tbody>
-            {rows.map((c) => (
-              <tr key={c.id}>
-                <td>{c.merchant}</td>
-                <td>${Number(c.amount).toFixed(2)}</td>
-                <td>{c.next_charge_date || '-'}</td>
-                <td>{c.recurring ? 'Recurring' : 'Review'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="card">
-        <h2>Get renewal alerts.</h2>
-        <p>Warnings 7 days before each charge and a monthly statement reminder.</p>
-        <form action="/api/checkout" method="post">
-          <input type="hidden" name="statementId" value={params.id} />
-          <input type="hidden" name="email" value={statement.email} />
-          <button>Start watching - $9/month</button>
-        </form>
-      </div>
+      <h1>{recurringCount} likely recurring {recurringCount === 1 ? 'charge' : 'charges'}</h1>
+      <p>Check these against your statement or merchant account. Dates are estimates, not confirmed billing dates.</p>
+      {rows.length === 0 ? (
+        <p>No transactions were recognized in this statement. That does not mean you have no subscriptions.</p>
+      ) : (
+        <ul style={{ listStyle: 'none', padding: 0 }}>
+          {rows.map((charge) => (
+            <li key={charge.id} className="card" style={{ overflowWrap: 'anywhere' }}>
+              <strong>{charge.merchant}</strong>
+              <div>${Number(charge.amount).toFixed(2)} · {charge.recurring ? 'Likely recurring' : 'Review'}</div>
+              {charge.next_charge_date && charge.recurring ? (
+                <div className="small">Estimated next charge: <time dateTime={charge.next_charge_date}>{charge.next_charge_date}</time></div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
     </main>
   );
 }
