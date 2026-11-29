@@ -1,14 +1,19 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const REPORT_ACCESS_SECONDS = 60 * 60 * 24;
+
+const devState = globalThis as typeof globalThis & { lastChargeDevReportSecret?: string };
 
 export function reportCookieName(id: string) {
   return `lc-report-${id}`;
 }
 
 function sign(id: string, expires: number) {
-  const secret = process.env.REPORT_COOKIE_SECRET;
-  if (!secret || secret.length < 32) throw new Error('Missing report cookie signing secret');
+  let secret = process.env.REPORT_COOKIE_SECRET;
+  if (!secret && process.env.NODE_ENV === 'development') {
+    secret = (devState.lastChargeDevReportSecret ??= randomBytes(32).toString('hex'));
+  }
+  if (!secret || secret.length < 32) throw new Error('Missing or invalid report cookie signing secret');
   return createHmac('sha256', secret).update(`last-charge-report:${id}:${expires}`).digest('hex');
 }
 
