@@ -1,4 +1,4 @@
 /** @type {import('next').NextConfig} */
 module.exports = {
-  experimental: { serverComponentsExternalPackages: ['pdf-parse', 'tesseract.js'] },
+  experimental: { serverComponentsExternalPackages: ['pdfjs-dist', 'tesseract.js'] },
 };
