@@ -52,7 +52,16 @@ export async function POST(req: Request) {
     });
     await supabaseAdmin.from('statements').update({ file_path: path }).eq('id', statement.id);
 
-    const text = await step('3 read text from file', () => extractText(buffer, file.type));
+    const text = await step('3 read text from file', async () => {
+      try {
+        return await extractText(buffer, file.type);
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e);
+        const head = buffer.subarray(0, 8).toString('latin1').replace(/[^\x20-\x7e]/g, '?');
+        const tail = buffer.subarray(Math.max(0, buffer.length - 8)).toString('latin1').replace(/[^\x20-\x7e]/g, '?');
+        throw new Error(`${m} [size=${buffer.length}, type=${file.type}, head=${head}, tail=${tail}]`);
+      }
+    });
     const charges = await step('4 find charges in text', () => parseCharges(text));
 
     if (charges.length) {
