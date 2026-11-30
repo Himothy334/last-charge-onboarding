@@ -10,12 +10,6 @@ jobs:
     timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      NEXT_PUBLIC_APP_URL: 'http://127.0.0.1:3000'
-      SUPABASE_URL: 'http://127.0.0.1:54321'
-      SUPABASE_SERVICE_ROLE_KEY: 'fake-ci-key-not-a-credential'
-      REPORT_COOKIE_SECRET: 'fake-ci-signing-placeholder-never-use-in-production'
-      STRIPE_SECRET_KEY: 'sk_test_fake_ci_placeholder'
-      RESEND_API_KEY: 're_fake_ci_placeholder'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,9 +22,9 @@ jobs:
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - name: Run synthetic recurrence tests
         run: node --experimental-strip-types --test tests/recurrence.test.mjs
-      - name: Build production bundle
+      - name: Build without service credentials
         run: npm run build
-      - name: Smoke-test the demo and guide
+      - name: Verify demo pages and confirm uploads are off
         run: |
           npm run start -- --hostname 127.0.0.1 > "$RUNNER_TEMP/last-charge.log" 2>&1 &
           pid=$!
@@ -41,6 +35,9 @@ jobs:
             exit 1
           fi
           curl -fsS --max-time 5 "$base/guides/apple-com-bill" -o "$RUNNER_TEMP/apple.html"
-          grep -Fq 'See what keeps charging you' "$RUNNER_TEMP/demo.html"
+          curl -fsSL --max-time 5 "$base/" -o "$RUNNER_TEMP/home.html"
+          grep -Fq 'See what keeps charging you' "$RUNNER_TEMP/home.html"
           grep -Fq 'made-up transactions' "$RUNNER_TEMP/demo.html"
           grep -Fq 'https://reportaproblem.apple.com/' "$RUNNER_TEMP/apple.html"
+          test "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST "$base/api/upload")" = 404
+          test "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST "$base/api/checkout")" = 404
