@@ -1,0 +1,46 @@
+name: Beta checks
+on:
+  push:
+    branches: [last-charge-private-beta]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_APP_URL: 'http://127.0.0.1:3000'
+      SUPABASE_URL: 'http://127.0.0.1:54321'
+      SUPABASE_SERVICE_ROLE_KEY: 'fake-ci-key-not-a-credential'
+      REPORT_COOKIE_SECRET: 'fake-ci-signing-placeholder-never-use-in-production'
+      STRIPE_SECRET_KEY: 'sk_test_fake_ci_placeholder'
+      RESEND_API_KEY: 're_fake_ci_placeholder'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Run synthetic recurrence tests
+        run: node --experimental-strip-types --test tests/recurrence.test.mjs
+      - name: Build production bundle
+        run: npm run build
+      - name: Smoke-test the demo and guide
+        run: |
+          npm run start -- --hostname 127.0.0.1 > "$RUNNER_TEMP/last-charge.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:3000
+          if ! curl -fsS --retry 12 --retry-connrefused --retry-delay 1 --max-time 5 "$base/demo" -o "$RUNNER_TEMP/demo.html"; then
+            cat "$RUNNER_TEMP/last-charge.log"
+            exit 1
+          fi
+          curl -fsS --max-time 5 "$base/guides/apple-com-bill" -o "$RUNNER_TEMP/apple.html"
+          grep -Fq 'See what keeps charging you' "$RUNNER_TEMP/demo.html"
+          grep -Fq 'made-up transactions' "$RUNNER_TEMP/demo.html"
+          grep -Fq 'https://reportaproblem.apple.com/' "$RUNNER_TEMP/apple.html"
