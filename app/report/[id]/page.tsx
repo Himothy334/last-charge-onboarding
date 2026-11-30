@@ -7,12 +7,14 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const metadata = { robots: { index: false, follow: false } };
 
-export default async function ReportPage({ params }: { params: { id: string } }) {
-  const id = params.id;
+export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
+  if (process.env.LAST_CHARGE_ENABLE_BETA_BACKEND !== 'true') notFound();
+  const { id } = await params;
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) notFound();
-  if (!canViewReport(id, cookies().get(reportCookieName(id))?.value)) notFound();
+  const cookieStore = await cookies();
+  if (!canViewReport(id, cookieStore.get(reportCookieName(id))?.value)) notFound();
 
-  const { data: statement } = await supabaseAdmin.from('statements').select('id').eq('id', id).eq('status', 'ready').single();
+  const { data: statement } = await supabaseAdmin.from('statements').select('id').eq('id', id).eq('status', 'ready').gt('delete_after', new Date().toISOString()).single();
   if (!statement) notFound();
 
   const { data: charges, error } = await supabaseAdmin
