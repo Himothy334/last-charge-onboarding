@@ -14,9 +14,14 @@ export async function GET(req: Request) {
   in7.setDate(in7.getDate() + 7);
 
   const { data: expired } = await supabaseAdmin.from('statements').select('id,file_path').lt('delete_after', now.toISOString());
+  let deleted = 0;
   for (const s of expired || []) {
-    if (s.file_path) await supabaseAdmin.storage.from(STATEMENTS_BUCKET).remove([s.file_path]);
-    await supabaseAdmin.from('statements').delete().eq('id', s.id);
+    if (s.file_path) {
+      const { error: removeError } = await supabaseAdmin.storage.from(STATEMENTS_BUCKET).remove([s.file_path]);
+      if (removeError) continue;
+    }
+    const { error: deleteError } = await supabaseAdmin.from('statements').delete().eq('id', s.id);
+    if (!deleteError) deleted++;
   }
 
   const { data: upcoming } = await supabaseAdmin
@@ -36,5 +41,5 @@ export async function GET(req: Request) {
     sent++;
   }
 
-  return NextResponse.json({ deleted: expired?.length || 0, alerts: sent });
+  return NextResponse.json({ deleted, alerts: sent });
 }
